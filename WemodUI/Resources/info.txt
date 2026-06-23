@@ -1,1 +1,0 @@
-	Optional folder for images, icons, and any other assets.
