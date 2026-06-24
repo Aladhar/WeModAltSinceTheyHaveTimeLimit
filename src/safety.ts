@@ -1,6 +1,6 @@
 import type { GameFeature, GameProfile, SafetyDecision } from './types';
 
-const allowedModes = new Set(['toy-demo', 'offline-only', 'single-player', 'official-mods']);
+const allowedModes = new Set(['offline-only', 'single-player', 'official-mods']);
 
 export function evaluateSafety(profile: GameProfile, feature?: GameFeature): SafetyDecision {
   const reasons: string[] = [];
@@ -22,13 +22,11 @@ export function evaluateSafety(profile: GameProfile, feature?: GameFeature): Saf
   }
 
   if (feature && !feature.safe) {
-    reasons.push(`Feature ${feature.name} is not marked safe.`);
+    reasons.push(`${feature.name} is not marked safe.`);
   }
 
-  if (feature?.type === 'memory_adapter') {
-    reasons.push(
-      'Raw memory adapter features require a game-specific plugin and are disabled in the MVP.',
-    );
+  if (feature?.type === 'memory_plugin_placeholder') {
+    reasons.push('Memory plugins are locked until a version-pinned offline plugin is added.');
   }
 
   return {

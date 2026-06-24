@@ -1,174 +1,336 @@
 import { useEffect, useMemo, useState } from 'react';
 import { profiles } from './data/profiles';
-import { detectProcesses, readSimulatedState, setSimulatedFeature } from './tauri';
+import {
+  backupLocations,
+  detectProcesses,
+  inspectLocations,
+  openPath,
+  readLocalState,
+  setLocalFeature,
+} from './tauri';
 import { evaluateSafety } from './safety';
-import type { DetectedProcess, GameFeature, GameProfile } from './types';
+import type { DetectedProcess, GameFeature, GameProfile, LocationStatus } from './types';
 
-function StatusPill({ ok, text }: { ok: boolean; text: string }) {
-  return <span className={ok ? 'pill ok' : 'pill warn'}>{text}</span>;
+function Pill({ tone = 'neutral', children }: { tone?: 'green' | 'yellow' | 'red' | 'blue' | 'neutral'; children: React.ReactNode }) {
+  return <span className={`pill ${tone}`}>{children}</span>;
 }
 
-function FeatureToggle({
+function PowerSwitch({ enabled, disabled, onClick }: { enabled: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button className={`power-switch ${enabled ? 'enabled' : ''}`} disabled={disabled} onClick={onClick} aria-pressed={enabled}>
+      <span />
+    </button>
+  );
+}
+
+function TrainerRow({
   profile,
   feature,
   enabled,
-  onToggle,
+  onRun,
 }: {
   profile: GameProfile;
   feature: GameFeature;
   enabled: boolean;
-  onToggle: (feature: GameFeature, enabled: boolean) => void;
+  onRun: (feature: GameFeature, enabled: boolean) => void;
 }) {
   const safety = evaluateSafety(profile, feature);
-  const disabled = !safety.allowed || feature.type === 'memory_adapter';
+  const locked = feature.locked || !safety.allowed || feature.type === 'memory_plugin_placeholder';
+  const isAction = feature.type === 'process_scan' || feature.type === 'open_folder' || feature.type === 'save_backup';
+  const label = locked ? 'Locked' : isAction ? 'Run' : enabled ? 'On' : 'Off';
 
   return (
-    <div className="feature-card">
-      <div>
-        <h3>{feature.name}</h3>
-        <p>{feature.description}</p>
-        <div className="row small-row">
-          <StatusPill ok={feature.safe} text={feature.safe ? 'safe feature' : 'blocked feature'} />
-          <StatusPill ok={feature.type !== 'memory_adapter'} text={feature.type} />
+    <article className={`trainer-row ${enabled ? 'row-on' : ''} ${locked ? 'row-locked' : ''}`}>
+      <div className="hotkey">{feature.hotkey ?? '--'}</div>
+      <div className="trainer-copy">
+        <div className="trainer-title-line">
+          <h3>{feature.name}</h3>
+          {locked ? <Pill tone="yellow">locked</Pill> : <Pill tone="green">ready</Pill>}
         </div>
-        {!safety.allowed && <p className="warning">{safety.reasons.join(' ')}</p>}
+        <p>{feature.description}</p>
+        {feature.lockedReason ? <p className="tiny-warning">{feature.lockedReason}</p> : null}
+        {!safety.allowed && <p className="tiny-warning">{safety.reasons.join(' ')}</p>}
       </div>
-      <button
-        className={enabled ? 'toggle enabled' : 'toggle'}
-        disabled={disabled}
-        onClick={() => onToggle(feature, !enabled)}
-      >
-        {enabled ? 'On' : 'Off'}
-      </button>
-    </div>
+      {isAction || locked ? (
+        <button className="row-action" disabled={locked} onClick={() => onRun(feature, true)}>
+          {label}
+        </button>
+      ) : (
+        <PowerSwitch enabled={enabled} onClick={() => onRun(feature, !enabled)} />
+      )}
+    </article>
   );
 }
 
-function ProfilePanel({ profile }: { profile: GameProfile }) {
+function FolderPanel({
+  locations,
+  onScan,
+  onOpen,
+  onBackup,
+}: {
+  locations: LocationStatus[];
+  onScan: () => void;
+  onOpen: (path: string) => void;
+  onBackup: () => void;
+}) {
+  const foundMatches = locations.flatMap((status) => status.matches.filter((match) => match.exists));
+
+  return (
+    <section className="glass-card folder-card">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">Tools</p>
+          <h2>Save / Config Finder</h2>
+        </div>
+        <div className="action-group">
+          <button className="secondary" onClick={onScan}>Scan folders</button>
+          <button className="secondary" disabled={!foundMatches.length} onClick={onBackup}>Backup found</button>
+        </div>
+      </div>
+
+      {locations.length === 0 ? (
+        <div className="empty-state">
+          Run the desktop app, then scan to find Alan Wake folders on Windows Documents, AppData, Steam, Epic, and GOG paths.
+        </div>
+      ) : (
+        <div className="folder-list">
+          {locations.map((status) => (
+            <div className="folder-item" key={status.id}>
+              <div className="folder-main">
+                <div>
+                  <div className="folder-title">
+                    <strong>{status.label}</strong>
+                    <Pill tone={status.found ? 'green' : 'neutral'}>{status.found ? 'found' : status.kind}</Pill>
+                  </div>
+                  <p>{status.description}</p>
+                  <code>{status.path}</code>
+                </div>
+              </div>
+              {status.matches.length > 0 ? (
+                <div className="match-list">
+                  {status.matches.map((match) => (
+                    <div className="match-row" key={match.path}>
+                      <span>{match.path}</span>
+                      <button className="mini" disabled={!match.exists} onClick={() => onOpen(match.path)}>Open</button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function GamePage({ profile }: { profile: GameProfile }) {
   const [processes, setProcesses] = useState<DetectedProcess[]>([]);
   const [state, setState] = useState<Record<string, boolean>>({});
-  const [message, setMessage] = useState('');
+  const [locations, setLocations] = useState<LocationStatus[]>([]);
+  const [message, setMessage] = useState('Ready. Launch Alan Wake, then scan for the running process.');
 
   const safety = useMemo(() => evaluateSafety(profile), [profile]);
+  const activeCount = profile.features.filter((feature) => state[feature.id]).length;
+  const foundCount = locations.flatMap((status) => status.matches).filter((match) => match.exists).length;
 
-  async function refreshProcesses() {
-    setMessage('Scanning exact process allowlist...');
+  async function refreshState() {
+    setState(await readLocalState(profile.gameId));
+  }
+
+  async function scanProcesses() {
+    setMessage('Scanning exact executable allowlist...');
     try {
-      const detected = await detectProcesses(profile.exeNames);
-      setProcesses(detected);
-      setMessage(detected.length ? 'Allowed process detected.' : 'No allowed process found yet.');
+      const next = await detectProcesses(profile.exeNames);
+      setProcesses(next);
+      setMessage(next.length ? `Detected ${next.length} allowed Alan Wake process(es).` : 'No Alan Wake process found yet. Launch the game first.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
     }
   }
 
-  async function refreshState() {
-    const next = await readSimulatedState(profile.gameId);
-    setState(next);
+  async function scanLocations() {
+    setMessage('Scanning known Alan Wake folders...');
+    try {
+      const next = await inspectLocations(profile.resourceLocations);
+      setLocations(next);
+      const found = next.flatMap((status) => status.matches).filter((match) => match.exists).length;
+      setMessage(found ? `Found ${found} folder/path candidate(s).` : 'No known Alan Wake folders found yet.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
   }
 
-  async function toggleFeature(feature: GameFeature, enabled: boolean) {
-    const featureSafety = evaluateSafety(profile, feature);
-    if (!featureSafety.allowed) {
-      setMessage(featureSafety.reasons.join(' '));
+  async function backupFoundLocations() {
+    setMessage('Creating backup from found Alan Wake folders...');
+    try {
+      const backupRoot = await backupLocations(profile.gameId, profile.resourceLocations);
+      setMessage(`Backup complete: ${backupRoot}`);
+      await scanLocations();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function openFoundPath(path: string) {
+    try {
+      await openPath(path);
+      setMessage(`Opened: ${path}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function runFeature(feature: GameFeature, enabled: boolean) {
+    const decision = evaluateSafety(profile, feature);
+    if (!decision.allowed) {
+      setMessage(decision.reasons.join(' '));
       return;
     }
 
-    if (feature.type !== 'simulated_state') {
-      setMessage(`${feature.type} is designed but not activated in this MVP.`);
+    if (feature.type === 'process_scan') {
+      await scanProcesses();
       return;
     }
 
-    const next = await setSimulatedFeature(profile.gameId, feature.id, enabled);
+    if (feature.type === 'open_folder') {
+      await scanLocations();
+      return;
+    }
+
+    if (feature.type === 'save_backup') {
+      await backupFoundLocations();
+      return;
+    }
+
+    if (feature.type !== 'local_toggle') {
+      setMessage(`${feature.name} is a locked connector slot, not an active patch.`);
+      return;
+    }
+
+    const next = await setLocalFeature(profile.gameId, feature.id, enabled);
     setState(next);
-    setMessage(`${feature.name} ${enabled ? 'enabled' : 'disabled'} for simulated state.`);
+    setMessage(`${feature.name} ${enabled ? 'enabled' : 'disabled'} in local trainer UI state.`);
   }
 
   useEffect(() => {
+    setLocations([]);
+    setProcesses([]);
     refreshState().catch((error) => setMessage(String(error)));
   }, [profile.gameId]);
 
   return (
-    <section className="profile-panel">
-      <div className="profile-header">
+    <main className="screen">
+      <aside className="rail">
+        <div className="brand-mark">MB</div>
+        <button className="rail-icon active" title="Library">⌂</button>
+        <button className="rail-icon" title="Trainers">⚡</button>
+        <button className="rail-icon" title="Settings">⚙</button>
+      </aside>
+
+      <aside className="library-pane">
         <div>
-          <h2>{profile.name}</h2>
-          <p className="muted">{profile.gameId}</p>
+          <p className="eyebrow">Library</p>
+          <h1>ModBox</h1>
+          <p className="muted">Windows trainer-style manager for offline games.</p>
         </div>
-        <div className="row">
-          <StatusPill ok={safety.allowed} text={safety.allowed ? 'safety passed' : 'blocked'} />
-          <StatusPill ok={!profile.antiCheatProtected} text={profile.mode} />
+        <button className="game-tile active">
+          <div className="tile-art">AW</div>
+          <div>
+            <strong>{profile.name}</strong>
+            <span>{profile.subtitle}</span>
+          </div>
+        </button>
+        <div className="safety-box">
+          <strong>Offline only</strong>
+          <p>No copied trainer assets/branding, no anti-cheat bypass, no multiplayer cheating.</p>
         </div>
-      </div>
+      </aside>
 
-      <div className="box">
-        <h3>Executable allowlist</h3>
-        <p>{profile.exeNames.join(', ')}</p>
-        <button onClick={refreshProcesses}>Scan running processes</button>
-        {processes.length > 0 && (
+      <section className="content-pane">
+        <section className="hero-card">
+          <div className="hero-glow" />
+          <div className="hero-content">
+            <p className="eyebrow">{profile.coverTone}</p>
+            <h1>{profile.name}</h1>
+            <p>{profile.subtitle}</p>
+            <div className="hero-pills">
+              <Pill tone={safety.allowed ? 'green' : 'red'}>{safety.allowed ? 'safety passed' : 'blocked'}</Pill>
+              <Pill tone="blue">{profile.mode}</Pill>
+              <Pill tone={processes.length ? 'green' : 'yellow'}>{processes.length ? 'game detected' : 'not detected'}</Pill>
+            </div>
+            <div className="hero-actions">
+              <button className="primary" onClick={scanProcesses}>Scan Game</button>
+              <button className="secondary" onClick={scanLocations}>Find Folders</button>
+            </div>
+          </div>
+        </section>
+
+        <div className="stats-grid">
+          <div className="stat-card"><span>Active slots</span><strong>{activeCount}</strong></div>
+          <div className="stat-card"><span>Found folders</span><strong>{foundCount}</strong></div>
+          <div className="stat-card"><span>Processes</span><strong>{processes.length}</strong></div>
+        </div>
+
+        <section className="glass-card">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Trainer</p>
+              <h2>Alan Wake Windows Controls</h2>
+            </div>
+            <Pill tone="yellow">memory locked</Pill>
+          </div>
+          <div className="trainer-list">
+            {profile.features.map((feature) => (
+              <TrainerRow
+                key={feature.id}
+                profile={profile}
+                feature={feature}
+                enabled={Boolean(state[feature.id])}
+                onRun={runFeature}
+              />
+            ))}
+          </div>
+        </section>
+
+        <FolderPanel locations={locations} onScan={scanLocations} onOpen={openFoundPath} onBackup={backupFoundLocations} />
+
+        <section className="glass-card notes-card">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Profile notes</p>
+              <h2>Safety / Setup</h2>
+            </div>
+          </div>
           <ul>
+            {profile.notes.map((note) => <li key={note}>{note}</li>)}
+          </ul>
+        </section>
+
+        {processes.length ? (
+          <section className="glass-card process-card">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">Detected</p>
+                <h2>Running processes</h2>
+              </div>
+            </div>
             {processes.map((process) => (
-              <li key={`${process.pid}-${process.name}`}>
-                PID {process.pid}: {process.name}
-              </li>
+              <div className="process-row" key={`${process.pid}-${process.name}`}>
+                <span>{process.name}</span>
+                <code>PID {process.pid}</code>
+                {process.path ? <small>{process.path}</small> : null}
+              </div>
             ))}
-          </ul>
-        )}
-      </div>
+          </section>
+        ) : null}
+      </section>
 
-      {!safety.allowed && (
-        <div className="box danger">
-          <h3>Blocked by safety gate</h3>
-          <ul>
-            {safety.reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="features">
-        {profile.features.map((feature) => (
-          <FeatureToggle
-            key={feature.id}
-            profile={profile}
-            feature={feature}
-            enabled={Boolean(state[feature.id])}
-            onToggle={toggleFeature}
-          />
-        ))}
-      </div>
-
-      {message && <div className="message">{message}</div>}
-    </section>
+      <footer className="toast">{message}</footer>
+    </main>
   );
 }
 
 export default function App() {
-  const [selectedGameId, setSelectedGameId] = useState(profiles[0]?.gameId ?? '');
-  const selected = profiles.find((profile) => profile.gameId === selectedGameId) ?? profiles[0];
-
-  return (
-    <main className="app-shell">
-      <aside className="sidebar">
-        <h1>ModBox</h1>
-        <p className="muted">Safe WeMod-style trainer manager</p>
-        <div className="nav-list">
-          {profiles.map((profile) => (
-            <button
-              key={profile.gameId}
-              className={profile.gameId === selectedGameId ? 'nav active' : 'nav'}
-              onClick={() => setSelectedGameId(profile.gameId)}
-            >
-              {profile.name}
-            </button>
-          ))}
-        </div>
-        <div className="policy-note">
-          Offline, single-player, and officially moddable games only. No anti-cheat bypass.
-        </div>
-      </aside>
-      <ProfilePanel profile={selected} />
-    </main>
-  );
+  return <GamePage profile={profiles[0]} />;
 }

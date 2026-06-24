@@ -1,7 +1,7 @@
 [package]
-name = "modbox-safe-trainer"
-version = "0.1.0"
-description = "Safe allowlist-first trainer/mod manager backend"
+name = "modbox-alan-wake-windows"
+version = "0.3.0"
+description = "Windows-first offline-only Alan Wake trainer/mod manager backend"
 authors = ["Aladhar"]
 edition = "2021"
 

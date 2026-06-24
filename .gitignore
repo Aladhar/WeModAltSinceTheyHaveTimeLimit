@@ -1,0 +1,7 @@
+node_modules/
+dist/
+src-tauri/target/
+.modbox-state/
+.DS_Store
+*.log
+examples/toy-game/toy_state.json

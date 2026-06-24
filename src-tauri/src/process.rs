@@ -3,9 +3,11 @@ use std::collections::HashSet;
 use std::process::Command;
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DetectedProcess {
     pub pid: u32,
     pub name: String,
+    pub path: Option<String>,
 }
 
 pub fn detect_processes_impl(exe_names: &[String]) -> Result<Vec<DetectedProcess>, String> {
@@ -22,6 +24,52 @@ pub fn detect_processes_impl(exe_names: &[String]) -> Result<Vec<DetectedProcess
 
 #[cfg(target_os = "windows")]
 fn list_processes() -> Result<Vec<DetectedProcess>, String> {
+    list_processes_with_powershell().or_else(|_| list_processes_with_tasklist())
+}
+
+#[cfg(target_os = "windows")]
+fn list_processes_with_powershell() -> Result<Vec<DetectedProcess>, String> {
+    let output = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "Get-CimInstance Win32_Process | Select-Object ProcessId,Name,ExecutablePath | ConvertTo-Csv -NoTypeInformation",
+        ])
+        .output()
+        .map_err(|error| format!("Failed to run PowerShell process scan: {error}"))?;
+
+    if !output.status.success() {
+        return Err("PowerShell process scan failed.".to_string());
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut processes = Vec::new();
+
+    for (line_index, line) in stdout.lines().enumerate() {
+        if line_index == 0 || line.trim().is_empty() {
+            continue;
+        }
+
+        let columns = parse_csv_line(line);
+        if columns.len() < 2 {
+            continue;
+        }
+
+        let pid = columns[0].parse::<u32>().unwrap_or(0);
+        let name = columns[1].clone();
+        let path = columns.get(2).cloned().filter(|value| !value.trim().is_empty());
+        if pid != 0 && !name.is_empty() {
+            processes.push(DetectedProcess { pid, name, path });
+        }
+    }
+
+    Ok(processes)
+}
+
+#[cfg(target_os = "windows")]
+fn list_processes_with_tasklist() -> Result<Vec<DetectedProcess>, String> {
     let output = Command::new("tasklist")
         .args(["/fo", "csv", "/nh"])
         .output()
@@ -43,7 +91,7 @@ fn list_processes() -> Result<Vec<DetectedProcess>, String> {
         let name = columns[0].clone();
         let pid = columns[1].parse::<u32>().unwrap_or(0);
         if pid != 0 {
-            processes.push(DetectedProcess { pid, name });
+            processes.push(DetectedProcess { pid, name, path: None });
         }
     }
 
@@ -80,7 +128,7 @@ fn list_processes() -> Result<Vec<DetectedProcess>, String> {
                 .next()
                 .unwrap_or(&name)
                 .to_string();
-            processes.push(DetectedProcess { pid, name: short_name });
+            processes.push(DetectedProcess { pid, name: short_name, path: Some(name) });
         }
     }
 
@@ -104,10 +152,7 @@ fn parse_csv_line(line: &str) -> Vec<String> {
         }
     }
 
-    if !current.is_empty() {
-        values.push(current.trim_matches('"').to_string());
-    }
-
+    values.push(current.trim_matches('"').to_string());
     values
 }
 

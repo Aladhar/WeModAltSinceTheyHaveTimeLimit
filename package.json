@@ -1,9 +1,9 @@
 {
-  "name": "wemod-alt-safebox",
+  "name": "modbox-alan-wake-windows",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "Safe allowlist-first WeMod-style trainer/mod manager for offline and officially moddable games.",
+  "description": "Windows-first offline-only Alan Wake trainer-style mod manager with safe folder tools and process detection.",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420",
     "build": "tsc && vite build",
@@ -11,7 +11,11 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "windows:setup": "powershell -ExecutionPolicy Bypass -File scripts/windows-setup.ps1",
+    "windows:dev": "powershell -ExecutionPolicy Bypass -File scripts/windows-dev.ps1",
+    "windows:build": "powershell -ExecutionPolicy Bypass -File scripts/windows-build.ps1",
+    "windows:clean": "powershell -ExecutionPolicy Bypass -File scripts/windows-clean.ps1"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1",
@@ -23,8 +27,11 @@
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
-    "esbuild": "^0.27.1",
+    "esbuild": "^0.28.1",
     "typescript": "^6.0.3",
     "vite": "^8.1.0"
+  },
+  "overrides": {
+    "esbuild": "^0.28.1"
   }
 }

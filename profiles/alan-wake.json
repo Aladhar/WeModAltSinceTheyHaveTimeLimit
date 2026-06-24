@@ -1,0 +1,31 @@
+{
+  "gameId": "alan-wake",
+  "name": "Alan Wake",
+  "subtitle": "Windows offline single-player profile",
+  "exeNames": [
+    "AlanWake.exe",
+    "AlanWakeRemastered.exe",
+    "Alan Wake.exe",
+    "Alan Wake Remastered.exe"
+  ],
+  "mode": "single-player",
+  "allowedModding": true,
+  "antiCheatProtected": false,
+  "warning": "Offline/single-player only. No anti-cheat bypass, stealth injection, kernel driver, or online use. Trainer-like memory slots require an exact-version local plugin that you write yourself.",
+  "windowsCandidateRoots": [
+    "%USERPROFILE%\\Documents\\Remedy\\AlanWake",
+    "%USERPROFILE%\\Documents\\Remedy\\Alan Wake",
+    "%USERPROFILE%\\Documents\\Remedy\\AlanWakeRemastered",
+    "%USERPROFILE%\\Saved Games\\Remedy\\AlanWake",
+    "%LOCALAPPDATA%\\Remedy\\AlanWake",
+    "%LOCALAPPDATA%\\Remedy\\AlanWakeRemastered",
+    "%APPDATA%\\Remedy\\AlanWake",
+    "%ProgramFiles(x86)%\\Steam\\steamapps\\common\\Alan Wake",
+    "%ProgramFiles%\\Steam\\steamapps\\common\\Alan Wake",
+    "%ProgramFiles(x86)%\\Steam\\steamapps\\common\\Alan Wake Remastered",
+    "%ProgramFiles%\\Epic Games\\AlanWakeRemastered",
+    "%ProgramFiles%\\Epic Games\\Alan Wake Remastered",
+    "%ProgramFiles(x86)%\\GOG Galaxy\\Games\\Alan Wake",
+    "%ProgramFiles%\\GOG Galaxy\\Games\\Alan Wake"
+  ]
+}

@@ -1,78 +1,58 @@
-# WeModAltSinceTheyHaveTimeLimit
+# ModBox Alan Wake Windows
 
-A safe, allowlist-first WeMod-style desktop trainer/mod manager for **offline, single-player, or officially moddable games only**.
+A Windows-first, offline-only Alan Wake trainer-style manager.
 
-This project intentionally does **not** include anti-cheat bypassing, stealth injection, process hiding, multiplayer cheating, kernel drivers, or ban-evasion features.
+This is **not WeMod**, does not use WeMod branding/assets, and is not a 1:1 clone. The UI is a polished dark trainer-style layout for an offline/single-player mod manager.
 
-## What it does now
+## What works now
 
-- Tauri + React desktop UI scaffold
-- Safe game/profile system
-- Profile validation
-- Running-process detection by exact executable names
-- Safety gate before any action
-- Config-edit action design
-- Toy demo profile
-- Local simulated trainer state so the UI can be tested without touching a real game
-- Raw-memory adapter interface stubbed behind safety boundaries
+- Alan Wake-only profile; toy demo removed.
+- Windows dark trainer-style UI with library rail, hero panel, trainer rows, hotkey labels, process card, folder scanner, and status toast.
+- Detects a running Alan Wake process from an exact executable allowlist in the Tauri desktop app.
+- Uses Windows process scanning through PowerShell `Get-CimInstance Win32_Process`, with `tasklist` fallback.
+- Scans common Windows save/config/install folders for Alan Wake classic and Remastered.
+- Opens found folders from the app when they are under safe Windows roots.
+- Backs up found save/config folders to `Documents\ModBox Backups\alan-wake\<timestamp>\`.
+- Install folders are excluded from backup to avoid copying huge game directories.
+- Local UI-state trainer slots for future exact-version offline plugins.
+- NSIS Windows installer target included in Tauri config.
 
-## What it is for
+## What is intentionally not included
 
-Use this for:
+- No anti-cheat bypass.
+- No online/multiplayer cheating.
+- No stealth injection.
+- No kernel driver.
+- No generic arbitrary memory writer exposed through the UI.
+- No copied WeMod assets, logos, names, or exact UI replication.
 
-- Your own test games
-- Offline/single-player games
-- Games with official mod support
-- Games where the developer explicitly allows trainers or memory editing
+## Windows setup
 
-Do **not** use this for online multiplayer cheating or anti-cheat circumvention.
+See [README_WINDOWS.md](README_WINDOWS.md) for the full Windows guide.
 
-## Prereqs
+Fast path in PowerShell:
 
-Tauri needs system dependencies, Rust, and Node.js. The official Tauri docs list OS-specific requirements, including WebView2/C++ Build Tools for Windows, Xcode Command Line Tools for macOS, and WebKitGTK packages for Linux.
-
-## Install
-
-```bash
-npm install
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\windows-setup.ps1
+npm run tauri:dev
 ```
 
-## Run web UI only
+Build installer:
 
-```bash
+```powershell
+.\scripts\windows-build.ps1
+```
+
+## Dev-only web UI
+
+```powershell
+npm install
 npm run dev
 ```
 
-## Run desktop app
+The web-only UI is useful for layout work, but system actions require Tauri desktop mode.
 
-```bash
-npm run tauri dev
-```
+## Future plugin path
 
-## Build desktop app
-
-```bash
-npm run tauri build
-```
-
-## Repo layout
-
-```text
-.
-├── docs/                  # architecture, safety policy, profile spec
-├── examples/toy-game/      # harmless toy target for local testing
-├── profiles/               # JSON game profiles
-├── scripts/                # setup helpers
-├── src/                    # React frontend
-└── src-tauri/              # Rust backend for Tauri
-```
-
-## Next feature to add
-
-The next clean step is a per-game plugin system:
-
-```text
-profiles/<game>.json -> validates game is allowed -> selects plugin -> plugin performs safe action
-```
-
-Raw memory access should only be implemented inside a game-specific plugin after confirming that the target game allows it.
+If you own a legal offline copy and want trainer-memory features, add a separate exact-version plugin that targets one known game build. Keep it offline-only and do not add bypass, stealth, anti-cheat, kernel, or multiplayer features.
